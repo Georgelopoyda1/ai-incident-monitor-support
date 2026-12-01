@@ -1,6 +1,8 @@
 name: Public index publisher QA
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
 permissions:
   contents: write
   id-token: write
