@@ -1,0 +1,43 @@
+name: Public index publisher QA
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+concurrency:
+  group: aim-repository-publisher-qa
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Collect actual public evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo '52f3fbcf3b3a24b07bd29945b69b185d3c5ec6afb1abd2075c3b2627d804888e  repository-collector.zip' | shasum -a 256 -c -
+          unzip -q repository-collector.zip -d "$RUNNER_TEMP/aim"
+          chmod 755 "$RUNNER_TEMP/aim/repository-collector"
+          prior=snapshot-v1.json
+          if test -s snapshot-v2-qa.json; then prior=snapshot-v2-qa.json; fi
+          "$RUNNER_TEMP/aim/repository-collector" "$prior" "$RUNNER_TEMP/snapshot-v2-qa.json"
+      - name: Attest public snapshot using hosted workload identity
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: ${{ runner.temp }}/snapshot-v2-qa.json
+      - name: Publish QA snapshot to separate endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$RUNNER_TEMP/snapshot-v2-qa.json"
+          cp "$RUNNER_TEMP/snapshot-v2-qa.json" snapshot-v2-qa.json
+          git config user.name 'AI Incident Monitor Publisher QA'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- snapshot-v2-qa.json
+          git commit -m 'Publish public index QA snapshot'
+          git push origin HEAD:refs/heads/main
