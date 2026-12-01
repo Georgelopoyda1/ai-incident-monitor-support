@@ -1,9 +1,8 @@
 name: Publish public AI incident index
 on:
   workflow_dispatch:
-  # Enable only after first hosted run passes:
-  # schedule:
-  #   - cron: '7,22,37,52 * * * *'
+  schedule:
+    - cron: '7,22,37,52 * * * *'
 permissions:
   contents: write
 concurrency:
