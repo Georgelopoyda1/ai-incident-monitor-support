@@ -1,0 +1,61 @@
+name: Publish public AI incident index
+on:
+  workflow_dispatch:
+  # Enable only after first hosted run passes:
+  # schedule:
+  #   - cron: '7,22,37,52 * * * *'
+permissions:
+  contents: write
+concurrency:
+  group: aim-public-index-publisher
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: macos-15
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+      - name: Verify collector and load previous publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'b61b8d1d78b8c2569af22e5599701515848318c5ca5781ba9ea74c303e0a10f0  cloud-collector.zip' | shasum -a 256 -c -
+          unzip -q cloud-collector.zip -d "$RUNNER_TEMP/aim-collector"
+          chmod 755 "$RUNNER_TEMP/aim-collector/cloud-collector"
+          ref=refs/heads/public-index
+          old=$(git ls-remote --heads origin "$ref" | awk '{print $1}')
+          printf '%s' "$old" > "$RUNNER_TEMP/aim-previous-commit"
+          if [ -n "$old" ]; then
+            git fetch --depth=1 origin "$ref"
+            test "$(git rev-parse FETCH_HEAD)" = "$old"
+            git show "$old:snapshot-v1.json" > "$RUNNER_TEMP/aim-previous.json"
+          else
+            cp snapshot-v1.json "$RUNNER_TEMP/aim-previous.json"
+          fi
+      - name: Collect and authenticate current evidence
+        shell: bash
+        env:
+          AIM_PUBLISHER_KEY: ${{ secrets.AIM_PUBLISHER_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$AIM_PUBLISHER_KEY" || { echo 'Publisher signing secret is not configured'; exit 1; }
+          "$RUNNER_TEMP/aim-collector/cloud-collector" "$RUNNER_TEMP/aim-previous.json" "$RUNNER_TEMP/snapshot-v1.json"
+      - name: Atomically publish generated snapshot branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$RUNNER_TEMP/snapshot-v1.json"
+          ref=refs/heads/public-index
+          old=$(cat "$RUNNER_TEMP/aim-previous-commit")
+          git config user.name 'AI Incident Monitor Publisher'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          export GIT_INDEX_FILE="$RUNNER_TEMP/aim-generated-index"
+          git read-tree --empty
+          blob=$(git hash-object -w "$RUNNER_TEMP/snapshot-v1.json")
+          git update-index --add --cacheinfo "100644,$blob,snapshot-v1.json"
+          tree=$(git write-tree)
+          commit=$(printf 'Publish authenticated public index\n' | git commit-tree "$tree")
+          git push --force-with-lease="$ref:$old" origin "$commit:$ref"
