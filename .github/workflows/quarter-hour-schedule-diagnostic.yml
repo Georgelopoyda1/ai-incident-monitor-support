@@ -1,0 +1,17 @@
+name: Quarter-hour schedule heartbeat QA
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '1,16,31,46 * * * *'
+permissions:
+  contents: read
+jobs:
+  heartbeat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Record actual scheduler delivery
+        run: |
+          echo "Trigger: ${{ github.event_name }}"
+          echo "UTC time: $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+          echo "Requested slot: ${{ github.event.schedule }}"
